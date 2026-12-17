@@ -17,3 +17,6 @@ override.tf.json
 # os/editor
 .DS_Store
 *.swp
+
+# local security-scanner artifacts
+.mimosa/
