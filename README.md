@@ -79,6 +79,17 @@ infrastructure and security behavior against real AWS before deploying.
 
 <!-- TODO: link the published blog walkthrough here -->
 
+## Author
+
+**Sajjad Hassanzadeh (Sage)** — DevOps Specialist
+
+- Website: [hassanzadeh.tech](https://hassanzadeh.tech)
+- LinkedIn: [in/hassanzadeh-sd](https://www.linkedin.com/in/hassanzadeh-sd/)
+- X: [@hassanzadeh_sd](https://x.com/hassanzadeh_sd)
+- GitHub: [@Hassanzadeh-sd](https://github.com/Hassanzadeh-sd)
+
+Questions, feedback, and contributions are welcome — open an issue or connect with me directly.
+
 ## License
 
 [MIT](LICENSE)
