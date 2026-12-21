@@ -88,7 +88,9 @@ Operational notes:
 - **Fresh-server waits are visible, not silent:** if `unattended-upgrades`
   is holding the apt lock (common right after first boot), the installer
   shows *which* process holds it (PID + runtime) and a live countdown every
-  10 s while it waits — up to 30 minutes before giving up.
+  10 s while it waits — up to 30 minutes before giving up. It then **pauses
+  the `unattended-upgrades` service** for the duration of the install so it
+  cannot re-grab the lock mid-run, and restarts it automatically when done.
 - **Logs & status:** `systemctl status aws-emulator` and `journalctl -u aws-emulator -f`
 - **Remote access:** the service deliberately binds to `127.0.0.1:9297`.
   Reach it from your workstation with an SSH tunnel:
