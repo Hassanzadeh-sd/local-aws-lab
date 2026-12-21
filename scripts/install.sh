@@ -10,6 +10,24 @@ mkdir -p "$DIST" "$BIN"
 
 log() { printf '\033[1;32m==>\033[0m %s\n' "$*"; }
 
+# ---------------------------------------------------------------------------
+# 0) Preflight: curl and unzip are required to fetch and unpack the tools
+# ---------------------------------------------------------------------------
+if ! command -v curl >/dev/null 2>&1 || ! command -v unzip >/dev/null 2>&1; then
+    if command -v apt-get >/dev/null 2>&1 && [ "$(id -u)" -eq 0 ]; then
+        log "Installing prerequisites (curl, unzip, ca-certificates)"
+        apt-get update -qq && apt-get install -y -qq curl unzip ca-certificates
+    elif command -v apt-get >/dev/null 2>&1 && command -v sudo >/dev/null 2>&1 \
+            && sudo -n true 2>/dev/null; then
+        log "Installing prerequisites via sudo (curl, unzip, ca-certificates)"
+        sudo apt-get update -qq && sudo apt-get install -y -qq curl unzip ca-certificates
+    else
+        echo "ERROR: curl and unzip are required but missing, and there is no" \
+             "root/sudo access to install them. Install them manually and re-run." >&2
+        exit 1
+    fi
+fi
+
 case "$(uname -m)" in
   x86_64)  DEB_ARCH="amd64";  AWS_ARCH="x86_64" ;;
   aarch64) DEB_ARCH="arm64";  AWS_ARCH="aarch64" ;;

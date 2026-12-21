@@ -18,12 +18,22 @@ log() { printf '\033[1;32m==>\033[0m %s\n' "$*"; }
 fail() { printf '\033[1;31mFAIL:\033[0m %s\n' "$*" >&2; exit 1; }
 
 [ -x "$(command -v aws)" ] || fail "aws CLI not found - run scripts/install.sh first"
-[ -f "$CA" ] || fail "emulator CA not found - start the emulator first: aws-emulator"
 
-log "Health check: $ENDPOINT/__admin/health"
-HEALTH="$(curl -fsS --max-time 5 --cacert "$CA" "$ENDPOINT/__admin/health")" \
-  || fail "emulator not reachable on $ENDPOINT (is it running?)"
-echo "health: $HEALTH"
+# The emulator writes its CA/config on startup; retry so that a freshly
+# started emulator (e.g. `aws-emulator &` right before this script) is fine.
+log "Waiting for the emulator at $ENDPOINT ..."
+HEALTH=""
+for i in $(seq 1 15); do
+    if [ -f "$CA" ] && HEALTH="$(curl -fsS --max-time 2 --cacert "$CA" \
+            "$ENDPOINT/__admin/health" 2>/dev/null)"; then
+        echo "health: $HEALTH"
+        break
+    fi
+    if [ "$i" -eq 15 ]; then
+        fail "emulator not reachable on $ENDPOINT after 15s (is it running?)"
+    fi
+    sleep 1
+done
 
 log "STS identity"
 aws --endpoint-url "$ENDPOINT" sts get-caller-identity

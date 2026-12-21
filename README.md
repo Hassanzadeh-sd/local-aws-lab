@@ -1,6 +1,6 @@
-# Local AWS Lab
+# AWS Open Source Emulator Lab
 
-Run a full AWS-style lab on your laptop with **Docker + AWS Emulator + Terraform + kind** — test AWS API operations, Infrastructure as Code, and real Kubernetes workloads locally. No AWS account, no cloud bill.
+The official AWS Emulator — a local AWS API endpoint — combined with Terraform and kind: test AWS API operations, Infrastructure as Code, and real Kubernetes workloads on your laptop or server. No AWS account, no cloud bill.
 
 ![Terraform apply against the local emulator](docs/screenshots/terraform-apply.png)
 
@@ -52,6 +52,42 @@ kubectl create deployment hello-local --image=nginx:alpine
 
 > **Tip:** if the kind node can't pull images (corporate proxy), pull on the
 > host and load it: `docker pull nginx:alpine && kind load docker-image nginx:alpine --name cloud-lab`
+
+## Install and Test AWS Emulator the Production Way
+
+Fresh-server walkthrough (Debian/Ubuntu, root or passwordless sudo). The
+installer handles prerequisites (curl, unzip) automatically:
+
+```bash
+# 1. Clone and install (emulator + AWS CLI v2 + Terraform)
+git clone https://github.com/Hassanzadeh-sd/local-aws-lab && cd local-aws-lab
+./scripts/install.sh
+
+# 2. Run the emulator as a systemd service (auto-restart, survives reboots)
+cp deploy/aws-emulator.service /etc/systemd/system/
+systemctl daemon-reload && systemctl enable --now aws-emulator
+
+# 3. Load the environment and run the full smoke test
+source scripts/env.sh
+./scripts/verify.sh
+```
+
+`verify.sh` waits up to 15 s for a freshly started emulator, checks
+`/__admin/health`, validates the STS identity, and creates/lists/deletes a
+test bucket — so you can paste the whole sequence in one go.
+
+Operational notes:
+
+- **Logs & status:** `systemctl status aws-emulator` and `journalctl -u aws-emulator -f`
+- **Remote access:** the service deliberately binds to `127.0.0.1:9297`.
+  Reach it from your workstation with an SSH tunnel:
+  `ssh -L 9297:127.0.0.1:9297 user@your-server` — do **not** expose the
+  emulator publicly; it is a dev/test endpoint with generated credentials.
+- **Cloned before 2026-12-21?** If `./scripts/install.sh` says
+  *Permission denied*, run `git pull` (scripts are now executable) or
+  `bash scripts/install.sh`.
+- Emulator state is in-memory — restarting the service resets buckets and
+  clusters (that is by design for a test endpoint).
 
 ## Notes & gotchas (verified)
 

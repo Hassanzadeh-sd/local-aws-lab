@@ -1,0 +1,17 @@
+[Unit]
+Description=AWS Emulator (local AWS API endpoint)
+Documentation=https://github.com/Hassanzadeh-sd/local-aws-lab
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# Assumes the emulator was installed system-wide (apt) -> /usr/bin/aws-emulator.
+# For a user-local install, point ExecStart at the extracted binary instead.
+ExecStart=/usr/bin/aws-emulator
+Restart=on-failure
+RestartSec=2
+Environment=EMULATOR_TELEMETRY=off
+
+[Install]
+WantedBy=multi-user.target
