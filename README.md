@@ -118,6 +118,11 @@ Operational notes:
   two AZs; unknown subnet IDs fail with `InvalidSubnetID.NotFound`. The
   emulator ships pre-seeded subnets `subnet-00000000000000007` …
   `subnet-00000000000000011` across six AZs.
+- **"Unable to locate credentials"** means the emulator isn't running: it
+  *generates* the credentials and config files under `~/.aws/emulator/9297/`
+  at startup, so exporting those paths before starting it points at files
+  that don't exist yet. Start the emulator first (`aws-emulator` or the
+  systemd service), then run `source scripts/env.sh`.
 - **Corporate proxy:** if your shell sets `HTTP(S)_PROXY`, loopback traffic
   must bypass it — `scripts/env.sh` already exports
   `NO_PROXY=127.0.0.1,localhost`.
