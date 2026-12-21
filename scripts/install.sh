@@ -12,6 +12,18 @@ log() { printf '\033[1;32m==>\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33mNOTE:\033[0m %s\n' "$*"; }
 die() { printf '\033[1;31mERROR:\033[0m %s\n' "$*" >&2; exit 1; }
 
+# --force (or LAB_FORCE=1): skip polite waiting - stop unattended-upgrades,
+# clear the apt lock, repair interrupted packages, and install immediately.
+# Intended for test/throwaway servers, not long-lived machines.
+FORCE="${LAB_FORCE:-0}"
+for arg in "$@"; do
+    case "$arg" in
+        --force) FORCE=1 ;;
+        -h|--help) echo "Usage: install.sh [--force]  (or: LAB_FORCE=1 install.sh)"; exit 0 ;;
+        *) echo "Unknown option: $arg (supported: --force)" >&2; exit 1 ;;
+    esac
+done
+
 # ---------------------------------------------------------------------------
 # Privilege detection: root > passwordless sudo > sudo with password >
 # fully rootless. System packages via apt are only touched when a privilege
@@ -34,6 +46,10 @@ elif command -v sudo >/dev/null 2>&1; then
     fi
 else
     warn "No sudo on this machine - continuing WITHOUT system package installs"
+fi
+
+if [ "$FORCE" = 1 ]; then
+    log "FORCE mode enabled - unattended-upgrades will be stopped and the apt lock taken"
 fi
 
 # ---------------------------------------------------------------------------
@@ -63,7 +79,48 @@ apt_lock_holder() {
     fi
 }
 
+# FORCE mode: stop unattended-upgrades, clear the lock, repair interrupted
+# packages, and proceed immediately. Test servers only.
+force_take_apt_lock() {
+    warn "FORCE mode: stopping unattended-upgrades and clearing the apt lock"
+    warn "killing apt mid-upgrade can leave packages half-configured -"
+    warn "dpkg --configure -a runs afterwards to repair them"
+    if [ "$(id -u)" -eq 0 ] || [ -n "$SUDO_CMD" ]; then
+        if command -v systemctl >/dev/null 2>&1; then
+            if [ "$(id -u)" -eq 0 ]; then
+                systemctl stop unattended-upgrades.service 2>/dev/null || true
+            else
+                $SUDO_CMD systemctl stop unattended-upgrades.service 2>/dev/null || true
+            fi
+            UNATTENDED_STOPPED=1
+        fi
+        pkill -f unattended-upgr 2>/dev/null || true
+    fi
+    pkill -x apt-get 2>/dev/null || true
+    pkill -x apt 2>/dev/null || true
+    pkill -x dpkg 2>/dev/null || true
+    sleep 3
+    if apt_lock_held; then sleep 10; fi
+    if apt_lock_held; then
+        die "Could not clear the apt lock even in FORCE mode. Inspect with:
+  ps -fp \$(pgrep -f 'apt-get|dpkg')"
+    fi
+    log "Repairing any interrupted package configuration (dpkg --configure -a)"
+    if [ "$(id -u)" -eq 0 ]; then
+        DEBIAN_FRONTEND=noninteractive dpkg --configure -a 2>&1 | tail -2 || true
+    elif [ -n "$SUDO_CMD" ]; then
+        $SUDO_CMD env DEBIAN_FRONTEND=noninteractive dpkg --configure -a \
+            2>&1 | tail -2 || true
+    fi
+    log "Lock cleared - proceeding with the install"
+}
+
 wait_for_apt_lock() {
+    apt_lock_held || return 0
+    if [ "$FORCE" = 1 ]; then
+        force_take_apt_lock
+        return 0
+    fi
     apt_lock_held || return 0
 
     local holder info

@@ -91,6 +91,12 @@ Operational notes:
   10 s while it waits — up to 30 minutes before giving up. It then **pauses
   the `unattended-upgrades` service** for the duration of the install so it
   cannot re-grab the lock mid-run, and restarts it automatically when done.
+- **Test server in a hurry?** Skip the wait entirely with
+  `./scripts/install.sh --force` (or `LAB_FORCE=1 ./scripts/install.sh`):
+  it stops `unattended-upgrades`, clears the apt lock, repairs any
+  interrupted packages with `dpkg --configure -a`, and installs
+  immediately. Killing apt mid-upgrade can leave packages half-configured —
+  the repair step handles it — but prefer plain waiting on long-lived machines.
 - **Logs & status:** `systemctl status aws-emulator` and `journalctl -u aws-emulator -f`
 - **Remote access:** the service deliberately binds to `127.0.0.1:9297`.
   Reach it from your workstation with an SSH tunnel:
