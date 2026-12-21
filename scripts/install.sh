@@ -44,10 +44,12 @@ curl -fsSLo "$DIST/aws-emulator.deb" "$EMU_URL"
 
 if [ "$(id -u)" -eq 0 ]; then
     log "Installing aws-emulator via apt (running as root)"
-    apt-get install -y "$DIST/aws-emulator.deb"
+    # APT::Sandbox::User=root silences the harmless "_apt couldn't access
+    # the file" notice when installing from a root-owned directory.
+    apt-get install -y -qq -o APT::Sandbox::User=root "$DIST/aws-emulator.deb"
 elif command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then
     log "Installing aws-emulator via apt (passwordless sudo)"
-    sudo apt-get install -y "$DIST/aws-emulator.deb"
+    sudo apt-get install -y -qq -o APT::Sandbox::User=root "$DIST/aws-emulator.deb"
 else
     log "No root access - extracting the .deb into $LAB_DIR/opt"
     mkdir -p "$LAB_DIR/opt"
@@ -73,10 +75,14 @@ unzip -q -o "$DIST/awscliv2.zip" -d "$DIST/awscli-dist"
 log "Installing Terraform..."
 TF_VERSION="$(curl -fsS \
   https://api.releases.hashicorp.com/v1/releases/terraform/latest \
-  | sed -n 's/.*"version":"\([^"]*\)".*/\1/p')"
-TF_VERSION="${TF_VERSION:-1.9.8}"
+  | sed -n 's/.*"version":"\([^"]*\)".*/\1/p' | head -1)"
+# HashiCorp names archives amd64/arm64 - not the AWS CLI's x86_64/aarch64
+if ! printf '%s' "$TF_VERSION" | grep -Eq '^[0-9]+(\.[0-9]+)+$'; then
+    log "Version lookup failed - falling back to 1.9.8"
+    TF_VERSION="1.9.8"
+fi
 curl -fsSLo "$DIST/terraform.zip" \
-  "https://releases.hashicorp.com/terraform/${TF_VERSION}/terraform_${TF_VERSION}_linux_${AWS_ARCH}.zip"
+  "https://releases.hashicorp.com/terraform/${TF_VERSION}/terraform_${TF_VERSION}_linux_${DEB_ARCH}.zip"
 unzip -q -o "$DIST/terraform.zip" -d "$BIN"
 
 log "Done. Next steps:"
