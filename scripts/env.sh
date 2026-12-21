@@ -19,7 +19,7 @@ fi
 export NO_PROXY="127.0.0.1,localhost"
 export no_proxy="127.0.0.1,localhost"
 
-if [ ! -f "$AWS_CONFIG_FILE" ]; then
+if [ ! -f "$AWS_CONFIG_FILE" ] && [ -z "${LAB_QUIET_ENV_NOTE:-}" ]; then
     echo "NOTE: emulator config not found at $AWS_CONFIG_FILE" >&2
     echo "      Start the emulator first:  aws-emulator" >&2
 fi

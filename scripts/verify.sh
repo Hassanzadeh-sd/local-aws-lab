@@ -3,6 +3,8 @@
 set -euo pipefail
 
 LAB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# verify.sh reports emulator state itself - skip env.sh's startup NOTE
+LAB_QUIET_ENV_NOTE=1
 # shellcheck source=/dev/null
 source "$LAB_DIR/scripts/env.sh"
 
