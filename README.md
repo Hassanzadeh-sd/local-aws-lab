@@ -55,6 +55,11 @@ kubectl create deployment hello-local --image=nginx:alpine
 > **Tip:** if the kind node can't pull images (corporate proxy), pull on the
 > host and load it: `docker pull nginx:alpine && kind load docker-image nginx:alpine --name cloud-lab`
 
+> **Tip:** clone from your home directory (or any folder that isn't itself a
+> copy of the repo). Cloning while *inside* an existing `local-aws-lab`
+> folder creates a nested `local-aws-lab/local-aws-lab` — harmless but
+> confusing. If that happened: `mv local-aws-lab/local-aws-lab ~/local-aws-lab-fixed && cd ~/local-aws-lab-fixed`
+
 ## Install and Test AWS Emulator the Production Way
 
 Fresh-server walkthrough (Debian/Ubuntu, root or passwordless sudo). The
