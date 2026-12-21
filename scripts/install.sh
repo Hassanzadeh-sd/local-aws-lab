@@ -9,22 +9,52 @@ BIN="$LAB_DIR/bin"
 mkdir -p "$DIST" "$BIN"
 
 log() { printf '\033[1;32m==>\033[0m %s\n' "$*"; }
+warn() { printf '\033[1;33mNOTE:\033[0m %s\n' "$*"; }
+die() { printf '\033[1;31mERROR:\033[0m %s\n' "$*" >&2; exit 1; }
+
+# ---------------------------------------------------------------------------
+# Privilege detection: root > passwordless sudo > sudo with password >
+# fully rootless. System packages via apt are only touched when a privilege
+# path exists; AWS CLI and Terraform always install user-locally.
+# ---------------------------------------------------------------------------
+SUDO_CMD=""
+if [ "$(id -u)" -eq 0 ]; then
+    log "Running as root - system-wide installs allowed"
+elif command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then
+    SUDO_CMD="sudo"
+    log "Using passwordless sudo for system packages"
+elif command -v sudo >/dev/null 2>&1; then
+    log "This installer needs sudo once, to install system packages"
+    log "You may be asked for your password now"
+    if sudo -v; then
+        SUDO_CMD="sudo"
+        log "sudo credentials accepted"
+    else
+        warn "sudo was not granted - continuing WITHOUT system package installs"
+    fi
+else
+    warn "No sudo on this machine - continuing WITHOUT system package installs"
+fi
 
 # ---------------------------------------------------------------------------
 # 0) Preflight: curl and unzip are required to fetch and unpack the tools
 # ---------------------------------------------------------------------------
 if ! command -v curl >/dev/null 2>&1 || ! command -v unzip >/dev/null 2>&1; then
-    if command -v apt-get >/dev/null 2>&1 && [ "$(id -u)" -eq 0 ]; then
-        log "Installing prerequisites (curl, unzip, ca-certificates)"
+    if ! command -v apt-get >/dev/null 2>&1; then
+        die "curl/unzip are missing and this is not an apt-based system.
+Install curl and unzip manually, then re-run this script."
+    fi
+    if [ -z "$SUDO_CMD" ] && [ "$(id -u)" -ne 0 ]; then
+        die "curl/unzip are missing and there is no sudo to install them.
+Run this once yourself, then re-run this script:
+  sudo apt-get update && sudo apt-get install -y curl unzip ca-certificates"
+    fi
+    log "Installing prerequisites (curl, unzip, ca-certificates)"
+    if [ "$(id -u)" -eq 0 ]; then
         apt-get update -qq && apt-get install -y -qq curl unzip ca-certificates
-    elif command -v apt-get >/dev/null 2>&1 && command -v sudo >/dev/null 2>&1 \
-            && sudo -n true 2>/dev/null; then
-        log "Installing prerequisites via sudo (curl, unzip, ca-certificates)"
-        sudo apt-get update -qq && sudo apt-get install -y -qq curl unzip ca-certificates
     else
-        echo "ERROR: curl and unzip are required but missing, and there is no" \
-             "root/sudo access to install them. Install them manually and re-run." >&2
-        exit 1
+        $SUDO_CMD apt-get update -qq && \
+            $SUDO_CMD apt-get install -y -qq curl unzip ca-certificates
     fi
 fi
 
@@ -43,15 +73,15 @@ log "Downloading AWS Emulator (${DEB_ARCH})..."
 curl -fsSLo "$DIST/aws-emulator.deb" "$EMU_URL"
 
 if [ "$(id -u)" -eq 0 ]; then
-    log "Installing aws-emulator via apt (running as root)"
+    log "Installing aws-emulator via apt (system-wide)"
     # APT::Sandbox::User=root silences the harmless "_apt couldn't access
     # the file" notice when installing from a root-owned directory.
     apt-get install -y -qq -o APT::Sandbox::User=root "$DIST/aws-emulator.deb"
-elif command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then
-    log "Installing aws-emulator via apt (passwordless sudo)"
-    sudo apt-get install -y -qq -o APT::Sandbox::User=root "$DIST/aws-emulator.deb"
+elif [ -n "$SUDO_CMD" ] && command -v apt-get >/dev/null 2>&1; then
+    log "Installing aws-emulator via apt (system-wide, using sudo)"
+    $SUDO_CMD apt-get install -y -qq -o APT::Sandbox::User=root "$DIST/aws-emulator.deb"
 else
-    log "No root access - extracting the .deb into $LAB_DIR/opt"
+    log "Installing aws-emulator user-locally (no root/sudo used)"
     mkdir -p "$LAB_DIR/opt"
     dpkg -x "$DIST/aws-emulator.deb" "$LAB_DIR/opt"
     EMU_BIN="$LAB_DIR/opt/opt/aws-emulator/bin/aws-emulator"

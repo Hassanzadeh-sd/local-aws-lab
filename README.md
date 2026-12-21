@@ -18,10 +18,12 @@ Everything here was tested end-to-end on **aws-emulator v1.0.1296** (Debian 12, 
 ## Requirements
 
 - Linux (Debian/Ubuntu tested), x86_64 or arm64
-- Bash, curl, unzip, dpkg
+- Bash, dpkg; `curl` and `unzip` are installed automatically if missing
 - ~2 GB free disk
 - Docker + kind + kubectl (only for the Kubernetes part)
-- **No root required** — the installer falls back to user-local installs
+- **No root required**: runs as root, with sudo (asks for your password
+  once when system packages are needed), or fully rootless
+  (the emulator is extracted into the repo instead of installed via apt)
 
 ## Quickstart
 
