@@ -42,44 +42,62 @@ fi
 # because a silent wait looks like a hang to the user.
 # ---------------------------------------------------------------------------
 APT_WAIT_SECONDS=1800   # give up after 30 minutes
+APT_LOCK_FILES="/var/lib/dpkg/lock-frontend /var/lib/apt/lists/lock /var/cache/apt/archives/lock"
+
+# Standard lock check: probe the real dpkg/apt lock files with fuser when
+# available (authoritative), otherwise fall back to process-name matching.
+apt_lock_held() {
+    if command -v fuser >/dev/null 2>&1; then
+        fuser $APT_LOCK_FILES >/dev/null 2>&1
+        return $?
+    fi
+    pgrep -x apt-get >/dev/null 2>&1 || pgrep -x apt >/dev/null 2>&1 \
+        || pgrep -x dpkg >/dev/null 2>&1 || pgrep -f unattended-upgr >/dev/null 2>&1
+}
+
+# Identify the holder from the lock file itself (PID) when fuser is available.
+apt_lock_holder() {
+    if command -v fuser >/dev/null 2>&1; then
+        printf '%s\n' "$(fuser /var/lib/dpkg/lock-frontend 2>/dev/null)" \
+            | tr ' ' '\n' | grep -E '^[0-9]+$' | head -1
+    fi
+}
 
 wait_for_apt_lock() {
-    command -v pgrep >/dev/null 2>&1 || return 0
-    local pid=""
-    pid="$(pgrep -x apt-get | head -1)"
-    if [ -z "$pid" ]; then pid="$(pgrep -x apt | head -1)"; fi
-    if [ -z "$pid" ]; then pid="$(pgrep -x dpkg | head -1)"; fi
-    if [ -z "$pid" ]; then pid="$(pgrep -f unattended-upgr | head -1)"; fi
-    [ -z "$pid" ] && return 0
+    apt_lock_held || return 0
 
-    local pname ptime
-    pname="$(ps -o comm= -p "$pid" 2>/dev/null || echo apt)"
-    ptime="$(ps -o etime= -p "$pid" 2>/dev/null | tr -d ' ')"
-    log "Another apt process holds the package lock: PID $pid ($pname, running ${ptime:-unknown})"
+    local holder info
+    holder="$(apt_lock_holder)"
+    if [ -n "$holder" ]; then
+        info="$(ps -o comm=,etime= -p "$holder" 2>/dev/null | tr -s ' ' | head -1)"
+        log "Another apt process holds the dpkg lock: PID $holder (${info:-running})"
+    else
+        info=""
+        log "Another apt process holds the dpkg lock (install 'psmisc' for holder details)"
+    fi
     log "This is usually unattended-upgrades on a fresh server - it finishes on its own."
     log "Progress is shown every 10s. Watch it live with: journalctl -f -u unattended-upgrades"
 
     local elapsed=0
-    while [ "$elapsed" -lt "$APT_WAIT_SECONDS" ]; do
-        if ! ps -p "$pid" >/dev/null 2>&1; then
+    while apt_lock_held; do
+        if [ "$elapsed" -ge "$APT_WAIT_SECONDS" ]; then
             [ -t 2 ] && printf '\r\033[K'
-            log "apt lock released after ${elapsed}s - continuing"
-            return 0
+            die "The apt lock is still held after 30 minutes. Let the other apt process
+finish, then re-run this script. To watch it:
+  journalctl -f -u unattended-upgrades"
         fi
         if [ -t 2 ]; then
             # live one-line countdown, overwritten in place on a terminal
-            printf '\r\033[K  waiting for apt lock... %ds elapsed (PID %s: %s)' \
-                "$elapsed" "$pid" "$pname"
+            printf '\r\033[K  waiting for apt lock... %ds elapsed%s' \
+                "$elapsed" "${holder:+ (PID $holder)}"
         elif [ $((elapsed % 60)) -eq 0 ]; then
-            log "still waiting for the apt lock... ${elapsed}s elapsed (PID $pid: $pname)"
+            log "still waiting for the apt lock... ${elapsed}s elapsed"
         fi
         sleep 10
         elapsed=$((elapsed + 10))
     done
     [ -t 2 ] && printf '\r\033[K'
-    die "The apt lock is still held after 30 minutes. Let the other apt process
-finish, then re-run this script. To watch it:
-  journalctl -f -u unattended-upgrades    (or: ps -fp $pid)"
+    log "apt lock released after ${elapsed}s - continuing"
 }
 
 # Wait for the lock AND tell apt itself to wait (belt and suspenders).
@@ -116,6 +134,10 @@ run_apt() {
     wait_for_apt_lock
     suppress_unattended_upgrades
     log "apt-get $*"
+    # Standard non-interactive apt environment: debconf never prompts and
+    # needrestart (Ubuntu 22.04+) makes automatic, non-blocking decisions.
+    export DEBIAN_FRONTEND=noninteractive
+    export NEEDRESTART_MODE=a
     if [ "$(id -u)" -eq 0 ]; then
         apt-get -o DPkg::Lock::Timeout=600 "$@"
     else
