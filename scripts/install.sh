@@ -38,30 +38,54 @@ fi
 
 # ---------------------------------------------------------------------------
 # apt lock handling: fresh servers often run unattended-upgrades at boot,
-# which holds the dpkg lock for minutes. Wait politely instead of failing.
+# which holds the dpkg lock for minutes. Wait politely - and SHOW progress,
+# because a silent wait looks like a hang to the user.
 # ---------------------------------------------------------------------------
+APT_WAIT_SECONDS=1800   # give up after 30 minutes
+
 wait_for_apt_lock() {
     command -v pgrep >/dev/null 2>&1 || return 0
-    if pgrep -x apt-get >/dev/null 2>&1 || pgrep -x apt >/dev/null 2>&1 \
-            || pgrep -x dpkg >/dev/null 2>&1 \
-            || pgrep -f unattended-upgr >/dev/null 2>&1; then
-        log "Another apt/dpkg process is running (often unattended-upgrades"
-        log "on a fresh server) - waiting for it to release the lock..."
-    fi
-    local i
-    for i in $(seq 1 60); do
-        pgrep -x apt-get >/dev/null 2>&1 || pgrep -x apt >/dev/null 2>&1 \
-            || pgrep -x dpkg >/dev/null 2>&1 \
-            || pgrep -f unattended-upgr >/dev/null 2>&1 || return 0
+    local pid=""
+    pid="$(pgrep -x apt-get | head -1)"
+    if [ -z "$pid" ]; then pid="$(pgrep -x apt | head -1)"; fi
+    if [ -z "$pid" ]; then pid="$(pgrep -x dpkg | head -1)"; fi
+    if [ -z "$pid" ]; then pid="$(pgrep -f unattended-upgr | head -1)"; fi
+    [ -z "$pid" ] && return 0
+
+    local pname ptime
+    pname="$(ps -o comm= -p "$pid" 2>/dev/null || echo apt)"
+    ptime="$(ps -o etime= -p "$pid" 2>/dev/null | tr -d ' ')"
+    log "Another apt process holds the package lock: PID $pid ($pname, running ${ptime:-unknown})"
+    log "This is usually unattended-upgrades on a fresh server - it finishes on its own."
+    log "Progress is shown every 10s. Watch it live with: journalctl -f -u unattended-upgrades"
+
+    local elapsed=0
+    while [ "$elapsed" -lt "$APT_WAIT_SECONDS" ]; do
+        if ! ps -p "$pid" >/dev/null 2>&1; then
+            [ -t 2 ] && printf '\r\033[K'
+            log "apt lock released after ${elapsed}s - continuing"
+            return 0
+        fi
+        if [ -t 2 ]; then
+            # live one-line countdown, overwritten in place on a terminal
+            printf '\r\033[K  waiting for apt lock... %ds elapsed (PID %s: %s)' \
+                "$elapsed" "$pid" "$pname"
+        elif [ $((elapsed % 60)) -eq 0 ]; then
+            log "still waiting for the apt lock... ${elapsed}s elapsed (PID $pid: $pname)"
+        fi
         sleep 10
+        elapsed=$((elapsed + 10))
     done
-    die "The apt/dpkg lock is still held after 10 minutes. Let the other
-apt process finish, then re-run this script."
+    [ -t 2 ] && printf '\r\033[K'
+    die "The apt lock is still held after 30 minutes. Let the other apt process
+finish, then re-run this script. To watch it:
+  journalctl -f -u unattended-upgrades    (or: ps -fp $pid)"
 }
 
 # Wait for the lock AND tell apt itself to wait (belt and suspenders)
 run_apt() {
     wait_for_apt_lock
+    log "apt-get $*"
     if [ "$(id -u)" -eq 0 ]; then
         apt-get -o DPkg::Lock::Timeout=600 "$@"
     else
