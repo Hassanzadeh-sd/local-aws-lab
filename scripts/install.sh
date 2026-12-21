@@ -37,6 +37,39 @@ else
 fi
 
 # ---------------------------------------------------------------------------
+# apt lock handling: fresh servers often run unattended-upgrades at boot,
+# which holds the dpkg lock for minutes. Wait politely instead of failing.
+# ---------------------------------------------------------------------------
+wait_for_apt_lock() {
+    command -v pgrep >/dev/null 2>&1 || return 0
+    if pgrep -x apt-get >/dev/null 2>&1 || pgrep -x apt >/dev/null 2>&1 \
+            || pgrep -x dpkg >/dev/null 2>&1 \
+            || pgrep -f unattended-upgr >/dev/null 2>&1; then
+        log "Another apt/dpkg process is running (often unattended-upgrades"
+        log "on a fresh server) - waiting for it to release the lock..."
+    fi
+    local i
+    for i in $(seq 1 60); do
+        pgrep -x apt-get >/dev/null 2>&1 || pgrep -x apt >/dev/null 2>&1 \
+            || pgrep -x dpkg >/dev/null 2>&1 \
+            || pgrep -f unattended-upgr >/dev/null 2>&1 || return 0
+        sleep 10
+    done
+    die "The apt/dpkg lock is still held after 10 minutes. Let the other
+apt process finish, then re-run this script."
+}
+
+# Wait for the lock AND tell apt itself to wait (belt and suspenders)
+run_apt() {
+    wait_for_apt_lock
+    if [ "$(id -u)" -eq 0 ]; then
+        apt-get -o DPkg::Lock::Timeout=600 "$@"
+    else
+        $SUDO_CMD apt-get -o DPkg::Lock::Timeout=600 "$@"
+    fi
+}
+
+# ---------------------------------------------------------------------------
 # 0) Preflight: curl and unzip are required to fetch and unpack the tools
 # ---------------------------------------------------------------------------
 if ! command -v curl >/dev/null 2>&1 || ! command -v unzip >/dev/null 2>&1; then
@@ -50,12 +83,7 @@ Run this once yourself, then re-run this script:
   sudo apt-get update && sudo apt-get install -y curl unzip ca-certificates"
     fi
     log "Installing prerequisites (curl, unzip, ca-certificates)"
-    if [ "$(id -u)" -eq 0 ]; then
-        apt-get update -qq && apt-get install -y -qq curl unzip ca-certificates
-    else
-        $SUDO_CMD apt-get update -qq && \
-            $SUDO_CMD apt-get install -y -qq curl unzip ca-certificates
-    fi
+    run_apt update -qq && run_apt install -y -qq curl unzip ca-certificates
 fi
 
 case "$(uname -m)" in
@@ -74,12 +102,10 @@ curl -fsSLo "$DIST/aws-emulator.deb" "$EMU_URL"
 
 if [ "$(id -u)" -eq 0 ]; then
     log "Installing aws-emulator via apt (system-wide)"
-    # APT::Sandbox::User=root silences the harmless "_apt couldn't access
-    # the file" notice when installing from a root-owned directory.
-    apt-get install -y -qq -o APT::Sandbox::User=root "$DIST/aws-emulator.deb"
+    run_apt install -y -qq -o APT::Sandbox::User=root "$DIST/aws-emulator.deb"
 elif [ -n "$SUDO_CMD" ] && command -v apt-get >/dev/null 2>&1; then
     log "Installing aws-emulator via apt (system-wide, using sudo)"
-    $SUDO_CMD apt-get install -y -qq -o APT::Sandbox::User=root "$DIST/aws-emulator.deb"
+    run_apt install -y -qq -o APT::Sandbox::User=root "$DIST/aws-emulator.deb"
 else
     log "Installing aws-emulator user-locally (no root/sudo used)"
     mkdir -p "$LAB_DIR/opt"
