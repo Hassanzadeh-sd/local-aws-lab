@@ -82,9 +82,39 @@ finish, then re-run this script. To watch it:
   journalctl -f -u unattended-upgrades    (or: ps -fp $pid)"
 }
 
-# Wait for the lock AND tell apt itself to wait (belt and suspenders)
+# Wait for the lock AND tell apt itself to wait (belt and suspenders).
+# While apt runs, unattended-upgrades is paused so it cannot re-grab the
+# lock mid-install; the EXIT trap restores it when the installer exits.
+UNATTENDED_STOPPED=0
+
+suppress_unattended_upgrades() {
+    [ "$(id -u)" -eq 0 ] || [ -n "$SUDO_CMD" ] || return 0
+    command -v systemctl >/dev/null 2>&1 || return 0
+    systemctl is-active --quiet unattended-upgrades.service 2>/dev/null || return 0
+    log "Pausing unattended-upgrades.service so it cannot re-grab the apt lock"
+    if [ "$(id -u)" -eq 0 ]; then
+        systemctl stop unattended-upgrades.service 2>/dev/null || true
+    else
+        $SUDO_CMD systemctl stop unattended-upgrades.service 2>/dev/null || true
+    fi
+    UNATTENDED_STOPPED=1
+}
+
+restore_unattended_upgrades() {
+    if [ "${UNATTENDED_STOPPED:-0}" = "1" ]; then
+        log "Restoring unattended-upgrades.service"
+        if [ "$(id -u)" -eq 0 ]; then
+            systemctl start unattended-upgrades.service 2>/dev/null || true
+        elif [ -n "$SUDO_CMD" ]; then
+            $SUDO_CMD systemctl start unattended-upgrades.service 2>/dev/null || true
+        fi
+    fi
+}
+trap restore_unattended_upgrades EXIT
+
 run_apt() {
     wait_for_apt_lock
+    suppress_unattended_upgrades
     log "apt-get $*"
     if [ "$(id -u)" -eq 0 ]; then
         apt-get -o DPkg::Lock::Timeout=600 "$@"
