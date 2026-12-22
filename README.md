@@ -1,28 +1,24 @@
 # AWS Open Source Emulator Lab
 
-The official AWS Emulator — a local AWS API endpoint — combined with Terraform and kind: test AWS API operations, Infrastructure as Code, and real Kubernetes workloads on your laptop or server. No AWS account, no cloud bill.
+The official AWS Emulator — a local AWS API endpoint — combined with AWS CLI and Terraform: test AWS API operations (S3, DynamoDB, SQS, EKS APIs), practice Infrastructure as Code, and build automation on your laptop or server. No AWS account, no cloud bill.
 
 ![Terraform apply against the local emulator](docs/screenshots/terraform-apply.png)
 
-Everything here was tested end-to-end on **aws-emulator v1.0.1296** (Debian 12, x86_64).
+Everything here was tested end-to-end on **aws-emulator v1.0.1348** (Debian 12, x86_64).
 
 ## What's inside
 
 | Tool | Role |
 |---|---|
-| AWS Emulator | Local HTTPS endpoint (`https://127.0.0.1:9297`) simulating AWS APIs: S3, STS, EKS, DynamoDB, SQS, ... |
+| AWS Emulator | Local HTTPS endpoint (`https://127.0.0.1:9297`) simulating AWS APIs: S3, STS, DynamoDB, SQS, EKS, ... |
 | AWS CLI v2 | Talks to the emulator with `--endpoint-url` |
 | Terraform | Practices IaC against the emulator |
-| kind | Real Kubernetes in Docker for actual workloads (the emulator's EKS is API simulation only) |
 
 ## Requirements
 
 - Linux (Debian/Ubuntu tested), x86_64 or arm64
 - Bash, dpkg; `curl` and `unzip` are installed automatically if missing
 - ~2 GB free disk
-- Docker + the `kind`/`kubectl` binaries, only for the Kubernetes part —
-  the optional `scripts/install-k8s-tools.sh` installs those binaries;
-  Docker itself is a system package (`apt-get install docker.io` on a test box)
 - **No root required**: runs as root, with sudo (asks for your password
   once when system packages are needed), or fully rootless
   (the emulator is extracted into the repo instead of installed via apt)
@@ -46,22 +42,22 @@ terraform init
 terraform plan
 terraform apply -auto-approve   # creates terraform-local-bucket
 
-# 5. Optional: real Kubernetes with kind (Docker required)
-./scripts/install-k8s-tools.sh    # one-time: installs kind + kubectl
-kind create cluster --name cloud-lab
-kubectl get nodes
-kubectl create deployment hello-local --image=nginx:alpine
+# 5. Optional: try more services — DynamoDB and SQS
+aws dynamodb create-table --endpoint-url https://127.0.0.1:9297 \
+  --table-name Users \
+  --attribute-definitions AttributeName=Id,AttributeType=S \
+  --key-schema AttributeName=Id,KeyType=HASH \
+  --billing-mode PAY_PER_REQUEST
+aws dynamodb put-item --endpoint-url https://127.0.0.1:9297 \
+  --table-name Users --item '{"Id": {"S": "user-1"}, "Name": {"S": "Sage"}}'
+aws sqs create-queue --endpoint-url https://127.0.0.1:9297 --queue-name tasks
+aws sqs send-message --endpoint-url https://127.0.0.1:9297 \
+  --queue-url https://127.0.0.1:9297/000000000000/tasks --message-body "deploy hello"
+aws sqs receive-message --endpoint-url https://127.0.0.1:9297 \
+  --queue-url https://127.0.0.1:9297/000000000000/tasks
 ```
 
-![kind running a real workload](docs/screenshots/kind-cluster.png)
-
-> **Tip:** if the kind node can't pull images (corporate proxy), pull on the
-> host and load it: `docker pull nginx:alpine && kind load docker-image nginx:alpine --name cloud-lab`
-
-> **Tip:** clone from your home directory (or any folder that isn't itself a
-> copy of the repo). Cloning while *inside* an existing `local-aws-lab`
-> folder creates a nested `local-aws-lab/local-aws-lab` — harmless but
-> confusing. If that happened: `mv local-aws-lab/local-aws-lab ~/local-aws-lab-fixed && cd ~/local-aws-lab-fixed`
+![DynamoDB and SQS against the local emulator](docs/screenshots/dynamodb-sqs.png)
 
 ## Install and Test AWS Emulator the Production Way
 
@@ -105,11 +101,8 @@ Operational notes:
   Reach it from your workstation with an SSH tunnel:
   `ssh -L 9297:127.0.0.1:9297 user@your-server` — do **not** expose the
   emulator publicly; it is a dev/test endpoint with generated credentials.
-- **Cloned before 2026-12-21?** If `./scripts/install.sh` says
-  *Permission denied*, run `git pull` (scripts are now executable) or
-  `bash scripts/install.sh`.
-- Emulator state is in-memory — restarting the service resets buckets and
-  clusters (that is by design for a test endpoint).
+- Emulator state is in-memory — restarting the service resets buckets,
+  tables and queues (that is by design for a test endpoint).
 
 ## Notes & gotchas (verified)
 
@@ -117,21 +110,20 @@ Operational notes:
   (`~/.aws/emulator/9297/`) and validates SigV4 signatures — hard-coding fake
   keys (e.g. `access_key = "EMULATOR"`) fails with `403 InvalidAccessKeyId`.
   Always source `scripts/env.sh`.
-- **EKS validation is real:** `create-cluster` requires subnets in at least
-  two AZs; unknown subnet IDs fail with `InvalidSubnetID.NotFound`. The
-  emulator ships pre-seeded subnets `subnet-00000000000000007` …
-  `subnet-00000000000000011` across six AZs.
 - **"Unable to locate credentials"** means the emulator isn't running: it
   *generates* the credentials and config files under `~/.aws/emulator/9297/`
   at startup, so exporting those paths before starting it points at files
   that don't exist yet. Start the emulator first (`aws-emulator` or the
   systemd service), then run `source scripts/env.sh`.
+- **EKS validation is real:** `create-cluster` requires subnets in at least
+  two AZs; unknown subnet IDs fail with `InvalidSubnetID.NotFound`. The
+  emulator ships pre-seeded subnets `subnet-00000000000000007` …
+  `subnet-00000000000000011` across six AZs.
 - **Corporate proxy:** if your shell sets `HTTP(S)_PROXY`, loopback traffic
   must bypass it — `scripts/env.sh` already exports
   `NO_PROXY=127.0.0.1,localhost`.
-- **State is in-memory:** buckets/clusters vanish when the emulator stops.
-  The kind cluster is a real Docker container and survives until
-  `kind delete cluster --name cloud-lab`.
+- **State is in-memory:** buckets, tables and queues vanish when the
+  emulator stops (by design for a test endpoint).
 
 ## Limitations of the emulator
 
