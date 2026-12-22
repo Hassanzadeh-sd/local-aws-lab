@@ -20,9 +20,9 @@ Everything here was tested end-to-end on **aws-emulator v1.0.1296** (Debian 12, 
 - Linux (Debian/Ubuntu tested), x86_64 or arm64
 - Bash, dpkg; `curl` and `unzip` are installed automatically if missing
 - ~2 GB free disk
-- Docker (only for the Kubernetes part; `apt-get install docker.io` is fine
-  on a test box) — the installer adds the `kind` and `kubectl` binaries
-  themselves, so they are ready as soon as Docker is present
+- Docker + the `kind`/`kubectl` binaries, only for the Kubernetes part —
+  the optional `scripts/install-k8s-tools.sh` installs those binaries;
+  Docker itself is a system package (`apt-get install docker.io` on a test box)
 - **No root required**: runs as root, with sudo (asks for your password
   once when system packages are needed), or fully rootless
   (the emulator is extracted into the repo instead of installed via apt)
@@ -46,7 +46,8 @@ terraform init
 terraform plan
 terraform apply -auto-approve   # creates terraform-local-bucket
 
-# 5. Optional: real Kubernetes with kind
+# 5. Optional: real Kubernetes with kind (Docker required)
+./scripts/install-k8s-tools.sh    # one-time: installs kind + kubectl
 kind create cluster --name cloud-lab
 kubectl get nodes
 kubectl create deployment hello-local --image=nginx:alpine
