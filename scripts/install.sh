@@ -274,7 +274,39 @@ curl -fsSLo "$DIST/terraform.zip" \
   "https://releases.hashicorp.com/terraform/${TF_VERSION}/terraform_${TF_VERSION}_linux_${DEB_ARCH}.zip"
 unzip -q -o "$DIST/terraform.zip" -d "$BIN"
 
+# ---------------------------------------------------------------------------
+# 4) kind + kubectl (static binaries, user-local install). Docker itself is
+#    a system package and must be installed separately - the kind part of
+#    the lab needs it.
+# ---------------------------------------------------------------------------
+if command -v docker >/dev/null 2>&1; then
+    log "Docker found - installing kind and kubectl"
+else
+    warn "Docker is not installed yet - the Kubernetes part of the lab needs it"
+    warn "(e.g. apt-get install docker.io). The kind and kubectl binaries are"
+    warn "installed below anyway, so they are ready once Docker is present."
+fi
+KIND_VERSION="$(curl -fsSL \
+  https://api.github.com/repos/kubernetes-sigs/kind/releases/latest \
+  | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -1)"
+if ! printf '%s' "$KIND_VERSION" | grep -Eq '^v[0-9]+(\.[0-9]+)+$'; then
+    log "Version lookup failed - falling back to v0.33.0"
+    KIND_VERSION="v0.33.0"
+fi
+curl -fsSLo "$BIN/kind" \
+  "https://kind.sigs.k8s.io/dl/${KIND_VERSION}/kind-linux-${DEB_ARCH}"
+chmod +x "$BIN/kind"
+KUBECTL_VERSION="$(curl -fsSL https://dl.k8s.io/release/stable.txt)"
+if ! printf '%s' "$KUBECTL_VERSION" | grep -Eq '^v[0-9]+(\.[0-9]+)+$'; then
+    log "Version lookup failed - falling back to v1.38.0"
+    KUBECTL_VERSION="v1.38.0"
+fi
+curl -fsSLo "$BIN/kubectl" \
+  "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/${DEB_ARCH}/kubectl"
+chmod +x "$BIN/kubectl"
+
 log "Done. Next steps:"
 echo "  1. aws-emulator          # start the emulator (keep it running)"
 echo "  2. source $LAB_DIR/scripts/env.sh"
 echo "  3. $LAB_DIR/scripts/verify.sh"
+echo "  4. kind create cluster --name cloud-lab   # optional; requires Docker"
